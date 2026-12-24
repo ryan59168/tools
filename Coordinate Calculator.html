@@ -237,8 +237,8 @@ function calculate() {
       return show([], null, '距離不可為負數；分和秒須介於 0 到未滿 60。');
     const a = g + m / 60 + s / 3600, r = a * Math.PI / 180;
     show([
-      ['N3', (n1 + d * Math.cos(r)).toFixed(5)],
-      ['E3', (e1 + d * Math.sin(r)).toFixed(5)]
+      ['N3', (n1 + d * Math.cos(r)).toFixed(3)],
+      ['E3', (e1 + d * Math.sin(r)).toFixed(3)]
     ], a);
   }
 }
