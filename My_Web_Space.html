@@ -11,15 +11,13 @@
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font-family:"Segoe UI","Noto Sans TC",sans-serif}
 main{max-width:1080px;margin:auto;padding:20px 20px 70px}
-button,input{font:inherit;color:inherit}button{cursor:pointer}
+button{font:inherit;color:inherit}button{cursor:pointer}
 header{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap}
 h1{margin:0;font-size:clamp(30px,8vw,44px);line-height:1;letter-spacing:-.04em}h1 i{font-style:normal;color:var(--pop)}
 .meta{color:var(--muted);font-size:13px}.meta b{color:var(--ink)}
 #status{font-size:12px;color:var(--muted)}#status[hidden]{display:none}#status[data-state=error]{color:var(--pop)}
 .bar{position:sticky;top:0;z-index:5;background:var(--bg);padding:18px 0 12px}
-#searchInput{width:100%;font-size:18px;padding:16px 20px;background:var(--card);border:2px solid var(--line);border-radius:14px;box-shadow:4px 4px 0 var(--line)}
-#searchInput:focus{outline:0;border-color:var(--pop);box-shadow:4px 4px 0 var(--pop)}
-.chips{display:flex;gap:8px;overflow-x:auto;margin-top:16px;padding-bottom:2px}
+.chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:2px}
 .chips button{white-space:nowrap;min-height:38px;padding:6px 15px;border:1.5px solid var(--line);border-radius:30px;background:none}
 .chips button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 h2{font-size:14px;margin:26px 0 12px;color:var(--muted)}
@@ -46,7 +44,6 @@ h2{font-size:14px;margin:26px 0 12px;color:var(--muted)}
     </div>
   </header>
   <div class="bar">
-    <input id="searchInput" type="search" placeholder="搜尋後按 Enter 直接開啟第一個（/ 聚焦）" aria-label="搜尋收藏網站">
     <nav class="chips" id="chips" aria-label="分類"></nav>
   </div>
   <h2 id="sectionTitle">所有收藏</h2>
@@ -234,17 +231,12 @@ function selectCategory(category) {
 }
 
 function renderWebsites() {
-  const keyword = searchInput.value.trim().toLowerCase();
   const filtered = websites.filter(item =>
-    (selectedCategory === "全部" || categoryOf(item) === selectedCategory) &&
-    [item.name, item.url, categoryOf(item)].some(v => String(v).toLowerCase().includes(keyword))
+    selectedCategory === "全部" || categoryOf(item) === selectedCategory
   );
   document.getElementById("showCount").textContent = filtered.length;
   if (!filtered.length) {
-    showMessage("找不到符合條件的網站。", "清除搜尋，查看全部", () => {
-      searchInput.value = "";
-      selectCategory("全部");
-    });
+    showMessage("目前沒有任何收藏網站。", "重新載入", loadData);
     return;
   }
   const colors = ["#ffb4a2", "#ffd66b", "#b8e0a8", "#a9d6f5", "#cdbdf5", "#f5bde0"];
@@ -271,25 +263,6 @@ function renderWebsites() {
   document.getElementById("websiteGrid").replaceChildren(...nodes);
   document.getElementById("sectionTitle").hidden = selectedCategory === "全部";
 }
-
-// =====================================
-// 6. 搜尋與快捷鍵
-// =====================================
-const searchInput = document.getElementById("searchInput");
-searchInput.addEventListener("input", () => { if (websites.length) renderWebsites(); });
-document.addEventListener("keydown", event => {
-  if (event.key === "/" && document.activeElement !== searchInput) {
-    event.preventDefault();
-    searchInput.focus();
-  } else if (document.activeElement === searchInput && !event.isComposing) {
-    if (event.key === "Escape") {
-      searchInput.value = "";
-      if (websites.length) renderWebsites();
-    } else if (event.key === "Enter" && searchInput.value.trim()) {
-      document.querySelector(".tile")?.click();
-    }
-  }
-});
 
 loadData();
 </script>
