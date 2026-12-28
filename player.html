@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="zh-TW">
 <head>
@@ -203,9 +202,9 @@
             visibility: visible;
             transform: scale(1);
         }
-        #row-vol .row-label {
-            min-width: 8px;
-        }
+        #row-vol .row-label { min-width: 8px; }
+        #btnMirror[aria-pressed="true"] { background: var(--accent-color); }
+        .vol-text.boost { color: var(--accent-color); }
     </style>
 </head>
 <body class="show-ui">
@@ -242,6 +241,7 @@
     <div id="overflow-panel" class="popup-panel">
         <div class="overflow-row" id="row-vol"><span class="row-label">音量</span></div>
         <div class="overflow-row" id="row-reset"><span class="row-label">重設畫面</span></div>
+        <div class="overflow-row" id="row-mirror"><span class="row-label">左右鏡像</span></div>
         <div class="overflow-row" id="row-rotate"><span class="row-label">旋轉</span></div>
         <div class="overflow-row" id="row-adjust"><span class="row-label">亮度/對比</span></div>
         <div class="overflow-row" id="row-zoom"><span class="row-label">縮放比例</span></div>
@@ -259,14 +259,14 @@
         <div class="tools-wrapper">
             <div class="btn-group">
                 <!-- 取代原本的上傳按鈕，改為隱藏控制列按鈕 -->
-                <button id="btnToggleUI" title="隱藏控制面板 (快速鍵: H)"><span class="material-icons" id="iconToggleUI">visibility_off</span></button>
-                <button id="btnPrev" title="倒退 10 秒"><span class="material-icons">replay_10</span></button>
-                <button id="btnPlay" title="播放/暫停"><span class="material-icons" id="iconPlay">play_arrow</span></button>
-                <button id="btnNext" title="快進 10 秒"><span class="material-icons">forward_10</span></button>
+                <button id="btnToggleUI" title="隱藏控制面板 (H)"><span class="material-icons" id="iconToggleUI">visibility_off</span></button>
+                <button id="btnPrev" title="倒退 10 秒 (←)"><span class="material-icons">replay_10</span></button>
+                <button id="btnPlay" title="播放/暫停 (空白鍵)"><span class="material-icons" id="iconPlay">play_arrow</span></button>
+                <button id="btnNext" title="快進 10 秒 (→)"><span class="material-icons">forward_10</span></button>
                 <span id="anchor-vol" style="display:none"></span>
                 <div class="btn-group" id="volGroup" style="margin-left:10px">
-                    <button id="btnMute" title="靜音"><span class="material-icons" id="iconVol">volume_up</span></button>
-                    <input type="range" id="volumeSlider" min="0" max="1" step="0.01" value="1">
+                    <button id="btnMute" title="靜音 (↑ ↓)"><span class="material-icons" id="iconVol">volume_up</span></button>
+                    <input type="range" id="volumeSlider" title="音量 (↑ ↓)" min="0" max="1.5" step="0.01" value="1">
                     <span class="vol-text" id="volNum">100%</span>
                 </div>
             </div>
@@ -276,17 +276,19 @@
                 <span id="anchor-adjust" style="display:none"></span>
                 <button id="btnAdjust" title="亮度 / 對比度調整"><span class="material-icons">tune</span></button>
                 <span id="anchor-reset" style="display:none"></span>
-                <button id="btnReset" title="重設畫面位置與縮放"><span class="material-icons">center_focus_strong</span></button>
+                <button id="btnReset" title="重設畫面位置與縮放 (Z)"><span class="material-icons">center_focus_strong</span></button>
                 <span id="anchor-rotate" style="display:none"></span>
-                <button id="btnRotate" title="旋轉 90 度"><span class="material-icons">rotate_right</span></button>
-                <button id="btnFullscreen" title="全螢幕 (快速鍵: F)"><span class="material-icons" style="font-size: 28px;">fullscreen</span></button>
+                <button id="btnRotate" title="旋轉 90 度 (R)"><span class="material-icons">rotate_right</span></button>
+                <span id="anchor-mirror" style="display:none"></span>
+                <button id="btnMirror" title="左右鏡像 (M)" aria-pressed="false"><span class="material-icons">flip</span></button>
+                <button id="btnFullscreen" title="全螢幕 (F)"><span class="material-icons" style="font-size: 28px;">fullscreen</span></button>
                 <button id="btnMore" title="更多選項"><span class="material-icons">more_horiz</span></button>
             </div>
         </div>
     </div>
 
     <!-- 浮動顯示控制列按鈕：放置於最後，確保不會被 video-container 覆蓋，且調整為左下角小尺寸 -->
-    <button id="btn-floating-toggle" title="顯示控制面板 (快速鍵: H)">
+    <button id="btn-floating-toggle" title="顯示控制面板 (H)">
         <span class="material-icons" style="font-size: 18px;">visibility</span>
     </button>
 
@@ -325,7 +327,7 @@
         const overflowPanel = document.getElementById('overflow-panel');
         const btnMore = document.getElementById('btnMore');
 
-        let scale = 1, px = 0, py = 0, rotation = 0, isDrag = false, sx, sy, moveCount = 0;
+        let scale = 1, px = 0, py = 0, rotation = 0, mirrored = false, isDrag = false, sx, sy, moveCount = 0;
         let longPressTimer, rewindInterval, isLongPress = false;
         let isSeek = false, startX, startY, userMutedState = false;
         let activePointerId = null, longPressSide = null, savedPlaybackRate = 1, wasPlayingBeforeLongPress = false;
@@ -365,7 +367,7 @@
 
             const finalScale = scale * fitScale;
             // 優化：使用 translate3d 觸發 GPU 加速
-            const transform = `translate3d(${px}px, ${py}px, 0) rotate(${rotation}deg) scale(${finalScale})`;
+            const transform = `translate3d(${px}px, ${py}px, 0) ${mirrored ? 'scaleX(-1)' : ''} rotate(${rotation}deg) scale(${finalScale})`;
             v.style.transform = transform;
             img.style.transform = transform;
             document.getElementById('zoomVal').textContent = scale.toFixed(1) + 'X';
@@ -389,23 +391,65 @@
             }
         };
 
+        /* ---- 音量 0% ~ 150%：超過 100% 的部分用 Web Audio 放大 ---- */
+        const MAX_VOLUME = 1.5;
+        let volume = 1, audioCtx = null, gainNode = null;
+
+        function connectBooster() {
+            if (gainNode || audioCtx.state !== 'running') return;
+            const source = audioCtx.createMediaElementSource(v);
+            gainNode = audioCtx.createGain();
+            source.connect(gainNode).connect(audioCtx.destination);
+            applyVolume();
+        }
+
+        function ensureBooster() {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (!AudioCtx) return;
+            if (!audioCtx) {
+                audioCtx = new AudioCtx();
+                audioCtx.onstatechange = connectBooster;
+            }
+            if (audioCtx.state !== 'running') audioCtx.resume();
+            connectBooster();
+        }
+
+        function applyVolume() {
+            if (gainNode) {
+                v.volume = 1;
+                gainNode.gain.value = volume;
+            } else {
+                v.volume = Math.min(volume, 1);
+            }
+        }
+
+        function setVolume(value) {
+            volume = Math.round(Math.max(0, Math.min(MAX_VOLUME, value)) * 100) / 100;
+            v.muted = (volume === 0);
+            if (volume > 1) ensureBooster();
+            applyVolume();
+            updateVolumeUI();
+        }
+
+        // 瀏覽器要求在點擊或按鍵後才能啟用音效處理（滾輪不算）
+        ['pointerup', 'keydown'].forEach(type => window.addEventListener(type, () => {
+            if (volume > 1 || gainNode) ensureBooster();
+        }));
+
         function updateVolumeUI() {
-            const val = Math.round(v.volume * 100);
-            volNum.textContent = v.muted ? "Mute" : val + "%";
-            volumeSlider.value = v.muted ? 0 : v.volume;
-            iconVol.textContent = (v.muted || v.volume === 0) ? 'volume_off' : (v.volume < 0.5 ? 'volume_down' : 'volume_up');
+            volNum.textContent = v.muted ? "Mute" : Math.round(volume * 100) + "%";
+            volNum.classList.toggle('boost', !v.muted && volume > 1);
+            volumeSlider.value = v.muted ? 0 : volume;
+            iconVol.textContent = (v.muted || volume === 0) ? 'volume_off' : (volume < 0.5 ? 'volume_down' : 'volume_up');
         }
 
         volumeSlider.onwheel = (e) => {
             e.preventDefault(); e.stopPropagation();
-            const step = 0.05;
-            v.volume = Math.max(0, Math.min(1, v.volume + (e.deltaY < 0 ? step : -step)));
-            v.muted = (v.volume === 0);
-            updateVolumeUI();
+            setVolume(volume + (e.deltaY < 0 ? 0.05 : -0.05));
         };
 
         btnMute.onclick = (e) => { e.stopPropagation(); v.muted = !v.muted; updateVolumeUI(); };
-        volumeSlider.oninput = (e) => { v.volume = e.target.value; v.muted = (v.volume === 0); updateVolumeUI(); };
+        volumeSlider.oninput = (e) => setVolume(Number(e.target.value));
 
         // 封裝安全播放與暫停的函式，避開中斷未完成 Promise 的 AbortError
         function safePlay() {
@@ -663,11 +707,13 @@
 
         /* ---- 寬度不足時，自動將次要功能收進「更多選項」上拉選單 ---- */
         const collapseSlots = [
-            { id: 'vol',    anchor: document.getElementById('anchor-vol'),    el: document.getElementById('volGroup'), row: document.getElementById('row-vol') },
             { id: 'zoom',   anchor: document.getElementById('anchor-zoom'),   el: document.getElementById('zoomVal'),  row: document.getElementById('row-zoom') },
             { id: 'reset',  anchor: document.getElementById('anchor-reset'), el: btnReset,  row: document.getElementById('row-reset') },
             { id: 'rotate', anchor: document.getElementById('anchor-rotate'),el: btnRotate, row: document.getElementById('row-rotate') },
+            { id: 'mirror', anchor: document.getElementById('anchor-mirror'),el: document.getElementById('btnMirror'), row: document.getElementById('row-mirror') },
             { id: 'adjust', anchor: document.getElementById('anchor-adjust'),el: btnAdjust, row: document.getElementById('row-adjust') },
+            // 音量排最後：其他按鈕都收完仍放不下時才收合
+            { id: 'vol',    anchor: document.getElementById('anchor-vol'),    el: document.getElementById('volGroup'), row: document.getElementById('row-vol') },
         ];
 
         function restoreSlot(slot) {
@@ -682,8 +728,10 @@
         function relayoutControls() {
             // 先全部還原，重新量測，再依優先順序收合，避免狀態累積錯誤
             collapseSlots.forEach(restoreSlot);
+            btnMore.classList.remove('visible');
             for (const slot of collapseSlots) {
                 if (toolsWrapper.scrollWidth <= toolsWrapper.clientWidth) break;
+                btnMore.classList.add('visible');
                 collapseSlot(slot);
             }
             const hasOverflow = collapseSlots.some(s => s.row.classList.contains('active'));
@@ -694,6 +742,10 @@
 
         const controlsResizeObserver = new ResizeObserver(() => relayoutControls());
         controlsResizeObserver.observe(bottomControls);
+        // 圖示字型載入完成後重新量測寬度
+        document.fonts?.ready.then(relayoutControls);
+        document.fonts?.addEventListener('loadingdone', relayoutControls);
+        window.addEventListener('load', relayoutControls);
 
         container.addEventListener('click', () => { 
             if (!isLongPress && moveCount < 5 && v.style.display !== 'none') togglePlay(); 
@@ -744,10 +796,18 @@
             update();
         };
 
+        const btnMirror = document.getElementById('btnMirror');
+        function setMirror(on) {
+            mirrored = on;
+            btnMirror.setAttribute('aria-pressed', on);
+            update();
+        }
+        btnMirror.onclick = (e) => { e.stopPropagation(); setMirror(!mirrored); };
+
         btnReset.onclick = (e) => { 
             if(e) e.stopPropagation(); 
             scale = 1; px = 0; py = 0; rotation = 0; 
-            update(); 
+            setMirror(false); 
         };
 
         btnFullscreen.onclick = (e) => { e.stopPropagation(); if (!document.fullscreenElement) document.documentElement.requestFullscreen(); else document.exitFullscreen(); };
@@ -779,22 +839,13 @@
             if(e.code === "ArrowLeft") v.currentTime -= 10;
             if(e.code === "KeyF") btnFullscreen.click();
             if(e.code === "KeyR") btnRotate.click();
+            if(e.code === "KeyM") btnMirror.click();
             if(e.code === "KeyZ") btnReset.click(); 
             if(e.code === "KeyH") toggleUI(); // 快速鍵 H：手動隱藏/顯示控制列
             
-            // 新增鍵盤上下鍵音量控制，每次微調 5%
-            if(e.code === "ArrowUp") {
-                e.preventDefault(); // 避免網頁預設滾動
-                v.volume = Math.min(1, v.volume + 0.05);
-                v.muted = (v.volume === 0);
-                updateVolumeUI();
-            }
-            if(e.code === "ArrowDown") {
-                e.preventDefault(); // 避免網頁預設滾動
-                v.volume = Math.max(0, v.volume - 0.05);
-                v.muted = (v.volume === 0);
-                updateVolumeUI();
-            }
+            // 鍵盤上下鍵音量控制，每次微調 5%
+            if(e.code === "ArrowUp") { e.preventDefault(); setVolume(volume + 0.05); }
+            if(e.code === "ArrowDown") { e.preventDefault(); setVolume(volume - 0.05); }
         };
         
         window.addEventListener('resize', () => {
