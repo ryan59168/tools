@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My Web Space</title>
+<link rel="preconnect" href="https://script.google.com">
+<style>
+:root{--bg:#f4f1ea;--card:#fffdf8;--ink:#191713;--muted:#6b665c;--line:#191713;--pop:#ff5c35;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#141310;--card:#1f1d19;--ink:#f3efe6;--muted:#a8a296;--line:#57524a;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Segoe UI","Noto Sans TC",sans-serif}
+main{max-width:1080px;margin:auto;padding:40px 20px 80px}
+button,input{font:inherit;color:inherit}button{cursor:pointer}
+header{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap}
+h1{margin:0;font-size:clamp(28px,5vw,44px);line-height:1;letter-spacing:-.04em}h1 i{font-style:normal;color:var(--pop)}
+.meta{color:var(--muted);font-size:13px}.meta b{color:var(--ink)}
+#status{font-size:12px;color:var(--muted)}#status[hidden]{display:none}#status[data-state=error]{color:var(--pop)}
+.bar{position:sticky;top:0;z-index:5;background:var(--bg);padding:18px 0 12px}
+#searchInput{width:100%;font-size:18px;padding:16px 20px;background:var(--card);border:2px solid var(--line);border-radius:14px;box-shadow:4px 4px 0 var(--line)}
+#searchInput:focus{outline:0;border-color:var(--pop);box-shadow:4px 4px 0 var(--pop)}
+.chips{display:flex;gap:8px;overflow-x:auto;margin-top:16px;padding-bottom:2px}
+.chips button{white-space:nowrap;min-height:38px;padding:6px 15px;border:1.5px solid var(--line);border-radius:30px;background:none}
+.chips button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+h2{font-size:14px;margin:26px 0 12px;color:var(--muted)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}
+.grid>h2{grid-column:1/-1;margin-bottom:0}
+.tile{display:flex;align-items:center;gap:13px;min-width:0;padding:14px;background:var(--card);border:1.5px solid var(--line);border-radius:14px;color:inherit;text-decoration:none;transition:transform .12s,box-shadow .12s}
+.tile:hover,.tile:focus-visible{transform:translate(-3px,-3px);box-shadow:4px 4px 0 var(--pop);outline:0}
+.mono{flex:none;width:46px;height:46px;border-radius:12px;display:grid;place-items:center;font-size:21px;font-weight:800;color:#191713}
+.text{min-width:0;flex:1}.text strong,.text small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.text small{color:var(--muted);font-size:12px;margin-top:2px}
+.message{grid-column:1/-1;text-align:center;padding:50px 20px;color:var(--muted)}
+.message button{margin-top:14px;padding:10px 18px;background:var(--pop);color:#191713;border:0;border-radius:30px}
+.skeleton{height:77px;border-radius:14px;background:var(--card);animation:p 1s infinite alternate}@keyframes p{to{opacity:.4}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>My Web Space<i>.</i></h1>
+    <div class="meta">
+      <b id="totalCount">–</b> 個網站 · <b id="categoryCount">–</b> 個分類 · 顯示 <b id="showCount">–</b> 個
+      <div id="status" data-state="loading" role="status">● 載入中</div>
+    </div>
+  </header>
+  <div class="bar">
+    <input id="searchInput" type="search" placeholder="搜尋後按 Enter 直接開啟第一個（/ 聚焦）" aria-label="搜尋收藏網站">
+    <nav class="chips" id="chips" aria-label="分類"></nav>
+  </div>
+  <h2 id="sectionTitle">所有收藏</h2>
+  <section class="grid" id="websiteGrid"></section>
+</main>
+<script>
+
+// =====================================
+// 1. 設定 API 網址
+// =====================================
+
+const API_URL = "https://script.google.com/macros/s/AKfycbw8qKwcMmydJclIjzURf-pyCsMM6U3cM5LydtbRWI1bh3qKab829T6Olwoza9Uc4m1MJA/exec";
+
+let websites = [];
+const CACHE_KEY = "websitesCache";
+let selectedCategory = "全部";
+try { selectedCategory = localStorage.getItem("category") || "全部"; } catch {}
+
+
+// =====================================
+// 3. 讀取 Google Sheets
+// =====================================
+
+function loadData() {
+
+  if (!API_URL.startsWith("https://script.google.com/")) {
+    showError("請先設定正確的 Apps Script API 網址。");
+    return;
+  }
+
+  // 先顯示上次的資料，再到背景抓最新版
+  let cached = null;
+  let hasCache = false;
+  try {
+    cached = localStorage.getItem(CACHE_KEY);
+    const data = JSON.parse(cached);
+    if (Array.isArray(data)) { hasCache = true; showData(data); }
+  } catch {}
+
+  if (!hasCache) {
+    setStatus("loading", "● 載入中");
+    const grid = document.getElementById("websiteGrid");
+    grid.replaceChildren(...Array.from({ length: 6 }, () => {
+      const box = document.createElement("div");
+      box.className = "skeleton";
+      return box;
+    }));
+  }
+
+  const script = document.createElement("script");
+  // 每次使用不同名稱，避免重試時收到舊回應
+  const callbackName = "handleWebsitesData" + Date.now();
+
+  const cleanup = () => {
+    clearTimeout(timer);
+    delete window[callbackName];
+    script.remove();
+  };
+
+  const fail = message => {
+    cleanup();
+    if (hasCache) setStatus("error", "● 更新失敗，顯示上次資料");
+    else showError(message);
+  };
+
+  const timer = setTimeout(
+    () => fail("讀取逾時，請檢查網路或 Apps Script 部署權限。"),
+    15000
+  );
+
+  window[callbackName] = function(data) {
+    cleanup();
+
+    if (!Array.isArray(data)) {
+      showError("資料格式不正確。");
+      return;
+    }
+
+    const text = JSON.stringify(data);
+    const unchanged = text === cached;
+    try { localStorage.setItem(CACHE_KEY, text); } catch {}
+    if (unchanged) { setStatus("ok", "● 已連線"); return; }
+    showData(data);
+  };
+
+  function showData(data) {
+    websites = data.filter(item =>
+      item &&
+      item.name &&
+      typeof item.url === "string" &&
+      URL.canParse(item.url) &&
+      /^https?:\/\//i.test(item.url)
+    );
+
+    if (!getCategories().includes(selectedCategory)) {
+      selectedCategory = "全部";
+    }
+
+    setStatus("ok", "● 已連線");
+    renderAll();
+    updateTitle();
+  }
+
+  script.src = API_URL + "?callback=" + callbackName + "&t=" + Date.now();
+  script.onerror = () =>
+    fail("無法連接 Google Sheets，請檢查 API 部署設定。");
+
+  document.head.appendChild(script);
+}
+
+
+// =====================================
+// 4. 狀態與錯誤
+// =====================================
+
+function setStatus(state, text) {
+  const el = document.getElementById("status");
+  el.dataset.state = state;
+  el.textContent = text;
+  el.hidden = state === "ok"; // 連線成功時不顯示
+}
+
+function showMessage(text, buttonText, action) {
+  const box = document.createElement("div");
+  box.className = "message";
+
+  const p = document.createElement("div");
+  p.textContent = text;
+
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = buttonText;
+  button.onclick = action;
+
+  box.append(p, button);
+  document.getElementById("websiteGrid").replaceChildren(box);
+}
+
+function showError(message) {
+  setStatus("error", "● 連線失敗");
+  showMessage(message, "重新載入", loadData);
+}
+
+function updateTitle() {
+  document.getElementById("sectionTitle").textContent =
+    selectedCategory === "全部" ? "所有收藏" : selectedCategory;
+}
+
+
+// =====================================
+// 5. 分類與畫面
+// =====================================
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+const categoryOf = item => item.category || "其他";
+const getCategories = () => ["全部", ...new Set(websites.map(categoryOf))];
+
+function renderAll() {
+  document.getElementById("totalCount").textContent = websites.length;
+  document.getElementById("categoryCount").textContent = getCategories().length - 1;
+  renderCategories();
+  renderWebsites();
+}
+
+function renderCategories() {
+  document.getElementById("chips").replaceChildren(...getCategories().map(category => {
+    const button = el("button", "", category);
+    button.type = "button";
+    button.setAttribute("aria-pressed", category === selectedCategory);
+    button.onclick = () => selectCategory(category);
+    return button;
+  }));
+}
+
+function selectCategory(category) {
+  selectedCategory = category;
+  try { localStorage.setItem("category", category); } catch {}
+  renderCategories();
+  renderWebsites();
+  updateTitle();
+}
+
+function renderWebsites() {
+  const keyword = searchInput.value.trim().toLowerCase();
+  const filtered = websites.filter(item =>
+    (selectedCategory === "全部" || categoryOf(item) === selectedCategory) &&
+    [item.name, item.url, categoryOf(item)].some(v => String(v).toLowerCase().includes(keyword))
+  );
+  document.getElementById("showCount").textContent = filtered.length;
+  if (!filtered.length) {
+    showMessage("找不到符合條件的網站。", "清除搜尋，查看全部", () => {
+      searchInput.value = "";
+      selectCategory("全部");
+    });
+    return;
+  }
+  const colors = ["#ffb4a2", "#ffd66b", "#b8e0a8", "#a9d6f5", "#cdbdf5", "#f5bde0"];
+  const order = getCategories();
+  const nodes = [];
+  order.slice(1).forEach((category, index) => {
+    const items = filtered.filter(item => categoryOf(item) === category);
+    if (!items.length) return;
+    if (selectedCategory === "全部") nodes.push(el("h2", "", category));
+    items.forEach(item => {
+      const link = el("a", "tile");
+      link.href = new URL(item.url).href;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      const mono = el("span", "mono", Array.from(String(item.name))[0].toUpperCase());
+      mono.style.background = colors[index % colors.length];
+      mono.setAttribute("aria-hidden", "true");
+      const text = el("span", "text");
+      text.append(el("strong", "", item.name), el("small", "", new URL(item.url).hostname.replace(/^www\./, "")));
+      link.append(mono, text, el("span", "", "↗"));
+      nodes.push(link);
+    });
+  });
+  document.getElementById("websiteGrid").replaceChildren(...nodes);
+  document.getElementById("sectionTitle").hidden = selectedCategory === "全部";
+}
+
+// =====================================
+// 6. 搜尋與快捷鍵
+// =====================================
+const searchInput = document.getElementById("searchInput");
+searchInput.addEventListener("input", () => { if (websites.length) renderWebsites(); });
+document.addEventListener("keydown", event => {
+  if (event.key === "/" && document.activeElement !== searchInput) {
+    event.preventDefault();
+    searchInput.focus();
+  } else if (document.activeElement === searchInput && !event.isComposing) {
+    if (event.key === "Escape") {
+      searchInput.value = "";
+      if (websites.length) renderWebsites();
+    } else if (event.key === "Enter" && searchInput.value.trim()) {
+      document.querySelector(".tile")?.click();
+    }
+  }
+});
+
+loadData();
+</script>
+</body>
+</html>
